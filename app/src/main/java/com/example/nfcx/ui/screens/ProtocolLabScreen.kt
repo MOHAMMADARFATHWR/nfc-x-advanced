@@ -69,7 +69,7 @@ fun ProtocolLabScreen(
         item {
             CyberPanel(
                 title = "Safe ISO 7816-4 APDU Inspector",
-                subtitle = "Authorized read-only APDU framing & SW1/SW2 response decoder",
+                subtitle = "Strict default-deny read-only allowlist (CLA/INS/P1/P2 + Case 1–4 length validation)",
                 icon = Icons.Default.Terminal,
                 accentColor = MaterialTheme.colorScheme.primary
             ) {

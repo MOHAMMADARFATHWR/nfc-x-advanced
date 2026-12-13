@@ -288,7 +288,8 @@ fun NfcXAppShell(
                                 HardwareLabScreen(
                                     uiState = uiState,
                                     onRefreshHardware = viewModel::refreshExternalHardware,
-                                    onRequestUsbPermissions = onRequestUsbPermissions
+                                    onRequestUsbPermissions = onRequestUsbPermissions,
+                                    onProbeReader = viewModel::probeExternalReader
                                 )
                             }
                             composable<NfcXRoute.ProtocolLab> {

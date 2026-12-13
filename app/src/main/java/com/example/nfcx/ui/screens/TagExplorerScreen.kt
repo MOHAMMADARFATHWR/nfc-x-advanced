@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.nfcx.domain.model.TagOperationOutcome
 import com.example.nfcx.domain.model.TagWriteMode
 import com.example.nfcx.ui.components.ConfidencePill
 import com.example.nfcx.ui.components.CyberPanel
@@ -116,8 +117,12 @@ fun TagExplorerScreen(
                     trailing = { ConfidencePill(chip.confidence, chip.confidenceScore) }
                 ) {
                     KeyValueTelemetryRow(
-                        "Genuine Verification",
-                        if (chip.isConfirmedGenuine) "Confirmed Hardware Signature" else "Probable Only (Do Not Assume Genuine)"
+                        "Protocol Confirmation",
+                        if (chip.isConfirmedGenuine) {
+                            "Hardware-Confirmed Protocol Response (ECC READ_SIG required for silicon authenticity)"
+                        } else {
+                            "Probable Family Match (Do Not Assume Genuine)"
+                        }
                     )
                     KeyValueTelemetryRow("UID", report.uidHex, monoValue = true)
                     KeyValueTelemetryRow("ATQA / SAK", "${chip.atqaHex ?: "N/A"} / ${chip.sakHex ?: "N/A"}", monoValue = true)
@@ -469,22 +474,41 @@ fun TagExplorerScreen(
 
                 uiState.lastOperationResult?.let { op ->
                     Spacer(Modifier.height(12.dp))
+                    val outcomeColor = when (op.outcome) {
+                        TagOperationOutcome.COMPLETE_SUCCESS -> MaterialTheme.colorScheme.tertiary
+                        TagOperationOutcome.PARTIAL_CONFIGURATION -> AmberWarning
+                        TagOperationOutcome.ABORTED_BEFORE_WRITE,
+                        TagOperationOutcome.FAILED -> MaterialTheme.colorScheme.error
+                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(
-                            1.dp,
-                            if (op.success) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
-                        )
+                        border = BorderStroke(1.dp, outcomeColor),
+                        modifier = Modifier.testTag("last_operation_result_card")
                     ) {
                         Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(
-                                text = "${if (op.success) "VERIFIED" else "FAILED"}: ${op.operationName}",
+                                text = "${op.outcome.label.uppercase()}: ${op.operationName}",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (op.success) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                                color = outcomeColor
                             )
                             Text(op.preValidationSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(op.postVerificationSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                            if (op.completedSteps.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Completed steps: ${op.completedSteps.joinToString(" -> ")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            op.failedStep?.let { failed ->
+                                Text(
+                                    text = "Stopped at: $failed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = outcomeColor
+                                )
+                            }
                         }
                     }
                 }

@@ -55,7 +55,7 @@ class IntelligentNfcDetectionEngineTest {
         assertTrue(result.confidenceBreakdown.hasAnomalyFlags)
         assertTrue(result.confidenceBreakdown.anomalyPenaltyPoints < 0)
         assertTrue(result.confidence != IdentificationConfidence.CONFIRMED)
-        assertTrue(result.chipDisplayName.contains("Anomaly Flagged"))
+        assertTrue(result.chipDisplayName.contains("Discrepancy Flagged"))
     }
 
     @Test

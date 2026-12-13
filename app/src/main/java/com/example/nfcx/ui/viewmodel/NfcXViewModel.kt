@@ -392,6 +392,21 @@ class NfcXViewModel(
         }
     }
 
+    fun probeExternalReader(readerId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, statusBannerMessage = "Initializing external reader protocol...") }
+            val probe = withContext(Dispatchers.IO) { hardwareManager.probeAttachedReader(readerId) }
+            val readers = withContext(Dispatchers.IO) { hardwareManager.inspectHardwareCatalog() }
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    externalReaders = readers,
+                    statusBannerMessage = "${probe.status.label}: ${probe.diagnosticMessage}"
+                )
+            }
+        }
+    }
+
     fun exportActiveReport(context: Context, format: ReportExporter.ExportFormat) {
         val report = _uiState.value.activeReport
         if (report == null) {

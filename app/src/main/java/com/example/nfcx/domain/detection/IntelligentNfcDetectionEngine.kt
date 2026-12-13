@@ -12,8 +12,10 @@ import com.example.nfcx.domain.model.RawTagSnapshot
 
 /**
  * Deterministic weighted confidence scorer.
- * Enforces strict authenticity boundaries: a tag CANNOT achieve CONFIRMED status
- * without at least one hardware proof signal AND zero critical fingerprint anomalies.
+ * Enforces strict classification boundaries: a tag CANNOT achieve CONFIRMED status
+ * without at least one hardware-confirmed protocol response AND zero fingerprint discrepancies.
+ * Note: CONFIRMED represents protocol-level response confirmation, NOT cryptographic proof
+ * of genuine silicon (which requires ECC READ_SIG 0x3C verification against vendor public keys).
  */
 class ConfidenceScorer {
 
@@ -40,7 +42,7 @@ class ConfidenceScorer {
         }
 
         val rawSum = (baseProto + hwProofPoints + consistency + penalty).coerceIn(0, 100)
-        // Without confirmed hardware signature (or when an anomaly exists), cap score at 82 (PROBABLE)
+        // Without hardware-confirmed protocol response (or when a fingerprint discrepancy exists), cap score at 82 (PROBABLE)
         val boundedScore = if (!hasHardwareProof || hasAnomaly) rawSum.coerceAtMost(82) else rawSum
 
         val confidence = when {
@@ -106,7 +108,7 @@ class IntelligentNfcDetectionEngine(
         val (confidence, breakdown) = scorer.score(signals)
         val family = winner?.family ?: ChipFamily.UNKNOWN
         val forumType = winner?.forumType ?: NfcForumTagType.UNKNOWN
-        val confirmedGenuine = confidence == IdentificationConfidence.CONFIRMED && !breakdown.hasAnomalyFlags
+        val protocolConfirmed = confidence == IdentificationConfidence.CONFIRMED && !breakdown.hasAnomalyFlags
 
         val evidenceReasons = buildList {
             if (uidInfo.manufacturerByte != null) {
@@ -115,6 +117,11 @@ class IntelligentNfcDetectionEngine(
                 add("${uidInfo.uidClassLabel}: ${uidInfo.manufacturerName}.")
             }
             signals.forEach { add(it.explanation) }
+            if (protocolConfirmed) {
+                add("Scope note: Hardware-confirmed protocol response verified. Cryptographic silicon authenticity requires vendor ECC signature verification (e.g. READ_SIG 0x3C + NXP public key).")
+            } else if (breakdown.hasAnomalyFlags) {
+                add("Scope note: Fingerprint discrepancies are diagnostic evidence only and do not by themselves prove cloning or counterfeit silicon.")
+            }
         }
 
         val totalCapacity = winner?.capacityOverrideBytes
@@ -130,8 +137,8 @@ class IntelligentNfcDetectionEngine(
         }
 
         val displayName = when {
-            confirmedGenuine -> family.displayName
-            breakdown.hasAnomalyFlags -> "${family.displayName} (Anomaly Flagged)"
+            protocolConfirmed -> family.displayName
+            breakdown.hasAnomalyFlags -> "${family.displayName} (Discrepancy Flagged)"
             else -> "${family.displayName} (Probable)"
         }
 
@@ -142,7 +149,7 @@ class IntelligentNfcDetectionEngine(
             forumType = forumType,
             confidence = confidence,
             confidenceScore = breakdown.finalScore,
-            isConfirmedGenuine = confirmedGenuine,
+            isConfirmedGenuine = protocolConfirmed,
             evidenceReasons = evidenceReasons,
             atqaHex = snapshot.atqaHex,
             sakHex = snapshot.sakHex,

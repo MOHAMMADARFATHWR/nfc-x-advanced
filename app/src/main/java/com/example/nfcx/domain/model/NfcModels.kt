@@ -378,9 +378,10 @@ enum class ReaderConnectionType(val label: String) {
 
 @Serializable
 enum class ReaderCompatibilityStatus(val label: String) {
-    CONNECTED_READY("Connected & Ready"),
-    PERMISSION_REQUIRED("Permission Required"),
-    DRIVER_BRIDGE_REQUIRED("Protocol Bridge Needed"),
+    DETECTED("Detected (Permission Required)"),
+    PERMISSION_GRANTED("Permission Granted"),
+    PROTOCOL_INITIALIZED("Protocol Initialized"),
+    OPERATIONAL("Operational"),
     NOT_CONNECTED("Not Connected"),
     UNSUPPORTED_ON_HOST("Host Feature Unavailable")
 }
@@ -425,11 +426,22 @@ enum class TagWriteMode(val label: String) {
 }
 
 @Serializable
+enum class TagOperationOutcome(val label: String) {
+    COMPLETE_SUCCESS("Complete Success"),
+    PARTIAL_CONFIGURATION("Partial Configuration — Inspect Tag"),
+    ABORTED_BEFORE_WRITE("Aborted Before Write"),
+    FAILED("Failed")
+}
+
+@Serializable
 data class TagOperationResult(
     val success: Boolean,
+    val outcome: TagOperationOutcome = if (success) TagOperationOutcome.COMPLETE_SUCCESS else TagOperationOutcome.FAILED,
     val operationName: String,
     val preValidationSummary: String,
     val postVerificationSummary: String,
     val message: String,
+    val completedSteps: List<String> = emptyList(),
+    val failedStep: String? = null,
     val timestampMillis: Long = System.currentTimeMillis()
 )

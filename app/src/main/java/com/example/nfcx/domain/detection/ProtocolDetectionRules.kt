@@ -163,7 +163,7 @@ class NtagSeriesRule : DetectionRule {
 
         var detectedFamily = ChipFamily.NTAG213
 
-        if (hasNtagGetVersion && versionBytes != null) {
+        if (hasNtagGetVersion) {
             val storageCode = versionBytes[6].toInt() and 0xFF
             val prodSubtype = versionBytes[3].toInt() and 0xFF
             val majorVer = versionBytes[4].toInt() and 0xFF
@@ -185,9 +185,9 @@ class NtagSeriesRule : DetectionRule {
                 category = "HardwareProof",
                 weightDelta = 48,
                 isHardwareProof = true,
-                explanation = "GET_VERSION (0x60) confirmed NXP ${detectedFamily.displayName} (Vendor 0x04, Product 0x04, Storage Code 0x${storageCode.toHexByte()})."
+                explanation = "GET_VERSION (0x60) protocol response matches NXP ${detectedFamily.displayName} (Vendor 0x04, Product 0x04, Storage Code 0x${storageCode.toHexByte()}). Note: cryptographic silicon authenticity still requires ECC READ_SIG (0x3C) verification."
             )
-        } else if (hasNtagCc && ccBytes != null) {
+        } else if (hasNtagCc) {
             val ccSize = ccBytes[2].toInt() and 0xFF
             detectedFamily = when (ccSize) {
                 0x12 -> ChipFamily.NTAG213
@@ -200,7 +200,7 @@ class NtagSeriesRule : DetectionRule {
                 category = "Protocol",
                 weightDelta = 40,
                 isHardwareProof = false,
-                explanation = "Page 3 Capability Container (0x${ccSize.toHexByte()}) matches ${detectedFamily.displayName}, but GET_VERSION was not returned (Probable only)."
+                explanation = "Page 3 Capability Container (0x${ccSize.toHexByte()}) matches ${detectedFamily.displayName}, but GET_VERSION was not returned (Probable family identification only)."
             )
         }
 
@@ -214,7 +214,7 @@ class NtagSeriesRule : DetectionRule {
             )
         }
 
-        // Cross-check Capability Container consistency against GET_VERSION (clone/anomaly detection!)
+        // Cross-check Capability Container consistency against GET_VERSION (discrepancy evidence, not proof of cloning)
         if (ccBytes != null && ccBytes.size == 4 && (ccBytes[0].toInt() and 0xFF) == 0xE1) {
             val ccSize = ccBytes[2].toInt() and 0xFF
             val expectedCc = when (detectedFamily) {
@@ -237,18 +237,18 @@ class NtagSeriesRule : DetectionRule {
                     category = "Anomaly",
                     weightDelta = -22,
                     isAnomalyWarning = true,
-                    explanation = "Fingerprint anomaly: GET_VERSION indicates ${detectedFamily.displayName} (expected CC 0x${expectedCc.toHexByte()}), but Page 3 reports 0x${ccSize.toHexByte()}."
+                    explanation = "Fingerprint discrepancy evidence (not proof of cloning): GET_VERSION reports ${detectedFamily.displayName} (expected CC 0x${expectedCc.toHexByte()}), while Page 3 CC reports 0x${ccSize.toHexByte()}."
                 )
             }
         }
 
-        // Cross-check UID manufacturer byte & 7-byte length for genuine NXP NTAG21x
+        // Cross-check UID manufacturer byte & 7-byte length against standard NXP NTAG21x conventions
         if (uidInfo.manufacturerByte == 0x04 && uidInfo.lengthBytes == 7) {
             signals += DetectionSignal(
                 ruleId = "NTAG_UID_CONSISTENT",
                 category = "Consistency",
                 weightDelta = 10,
-                explanation = "7-byte UID with NXP manufacturer prefix 0x04 is consistent with NTAG21x silicon."
+                explanation = "7-byte UID with NXP manufacturer prefix 0x04 is consistent with standard NTAG21x allocation (UID alone does not prove genuine silicon)."
             )
         } else if (uidInfo.lengthBytes > 0) {
             signals += DetectionSignal(
@@ -256,7 +256,7 @@ class NtagSeriesRule : DetectionRule {
                 category = "Anomaly",
                 weightDelta = -18,
                 isAnomalyWarning = true,
-                explanation = "UID anomaly: Expected 7-byte NXP UID (0x04...) for NTAG21x, observed ${uidInfo.uidClassLabel} (${uidInfo.manufacturerName})."
+                explanation = "UID discrepancy evidence (not proof of cloning): Standard NXP NTAG21x uses a 7-byte 0x04 UID, observed ${uidInfo.uidClassLabel} (${uidInfo.manufacturerName})."
             )
         }
 
@@ -427,7 +427,7 @@ class MifareFamilyRule : DetectionRule {
                     category = "Anomaly",
                     weightDelta = -8,
                     isAnomalyWarning = true,
-                    explanation = "SAK 0x88 indicates Infineon/compatible MIFARE Classic 1K silicon rather than standard NXP SAK 0x08."
+                    explanation = "Discrepancy note (not proof of cloning): SAK 0x88 typically indicates Infineon or compatible MIFARE Classic 1K silicon rather than standard NXP SAK 0x08."
                 )
             }
             return DetectionCandidate(
@@ -540,8 +540,10 @@ class MultiProtocolFallbackRule : DetectionRule {
 
         // NFC-V (ISO 15693 / NFC Forum Type 5)
         if (snapshot.techList.contains(NfcTechnology.NFC_V)) {
-            val hasSysInfo = snapshot.iso15693BlockCount != null && snapshot.iso15693BlockSize != null
-            val cap = if (hasSysInfo) (snapshot.iso15693BlockCount!! * snapshot.iso15693BlockSize!!) else null
+            val blockCount = snapshot.iso15693BlockCount
+            val blockSize = snapshot.iso15693BlockSize
+            val hasSysInfo = blockCount != null && blockSize != null
+            val cap = if (blockCount != null && blockSize != null) blockCount * blockSize else null
             return DetectionCandidate(
                 family = ChipFamily.ISO_15693_SLIX,
                 forumType = NfcForumTagType.TYPE_5,

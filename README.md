@@ -34,9 +34,9 @@
 
 Most Android NFC apps stop at reading a URL or writing a plain text record. **NFC-X Advanced** is engineered as a **principal-grade RF diagnostic and research platform** built on documented Android NFC, USB Host OTG, Bluetooth, and Keystore APIs:
 
-- 🔍 **Never guesses silicon authenticity** — explicitly separates **Confirmed** hardware signatures (`GET_VERSION 0x60`, DESFire `90 60`, ISO 15693 `0x2B`) from **Probable** ATQA/SAK heuristics and flags clone/UID/CC anomalies.
+- 🔍 **Never overclaims silicon authenticity** — explicitly separates **Hardware-Confirmed Protocol Responses** (`GET_VERSION 0x60`, DESFire `90 60`, ISO 15693 `0x2B`) from **Probable** ATQA/SAK family matches, notes that cryptographic silicon authenticity requires ECC `READ_SIG (0x3C)` verification, and treats UID/CC mismatches as discrepancy evidence rather than proof of cloning.
 - 🧠 **Never fabricates unreadable memory** — protected pages, unauthenticated MIFARE Classic sectors, and write-only `PWD`/`PACK` registers are strictly marked inaccessible.
-- 🛡️ **Read-Only by default** — prevents accidental overwrites or permanent OTP lock-bit damage until the owner explicitly disarms Read-Only Safe Mode and confirms destructive operations.
+- 🛡️ **Read-Only by default & default-deny APDU allowlist** — prevents accidental overwrites or permanent OTP lock-bit damage, validates every NTAG21x `WRITE (0xA2)` ACK/NACK response with partial-configuration reporting, and restricts the APDU inspector to an explicit allowlist of read-only ISO 7816-4 / DESFire command structures.
 - ⚖️ **Strictly ethical & authorized** — delivers manufacturer-documented recovery guidance without password brute-forcing, key extraction, replay attacks, cryptographic bypasses, or access-card cloning.
 
 ---
@@ -110,8 +110,8 @@ flowchart LR
 
 | Confidence Tier | Score | Requirements |
 | :--- | :---: | :--- |
-| **`CONFIRMED`** | `85–100%` | Validated hardware signature (e.g. NXP `GET_VERSION 0x60`, DESFire `90 60`, ISO 15693 `0x2B`) **AND** zero fingerprint anomalies. |
-| **`PROBABLE`** | `60–84%` | Matched via ATQA/SAK, Capability Container, or Android tech adapter alone — or capped at `82%` when an anomaly is flagged (e.g. mismatched CC vs `GET_VERSION` or non-NXP UID on NTAG). |
+| **`CONFIRMED`** | `85–100%` | Hardware-confirmed protocol response (e.g. NXP `GET_VERSION 0x60`, DESFire `90 60`, ISO 15693 `0x2B`) **AND** zero fingerprint discrepancies. *Note: protocol confirmation is not cryptographic proof of genuine silicon; genuine silicon verification requires ECC `READ_SIG (0x3C)` + vendor public-key verification.* |
+| **`PROBABLE`** | `60–84%` | Matched via ATQA/SAK, Capability Container, or Android tech adapter alone — or capped at `82%` when a fingerprint discrepancy is flagged (e.g. mismatched CC vs `GET_VERSION` or non-NXP UID on NTAG). Discrepancies are diagnostic evidence, not proof of cloning. |
 | **`LOW_CONFIDENCE`** | `30–59%` | Partial RF response or conflicting metadata. |
 | **`UNKNOWN`** | `0–29%` | Generic RF carrier without identifying parameters. |
 
@@ -142,11 +142,11 @@ Classifies every scanned tag into one of five transparent states:
 For tags you own and are authorized to configure (after disarming Read-Only Safe Mode):
 - Write verified **Text**, **Website/URI**, **Contact (vCard)**, **Wi-Fi (WSC TLV)**, and **Android App Launch (AAR)** records.
 - **Format to Empty NDEF**, configure **NTAG21x 32-bit Password + 16-bit PACK + AUTH0**, or apply **Permanent Read-Only Lock** (`Ndef.makeReadOnly()`).
-- Enforces **pre-operation capacity/writability validation**, **destructive warning confirmation dialogs**, and **post-operation read-back verification**.
+- Enforces **pre-operation capacity/writability/CFGLCK validation**, **destructive warning confirmation dialogs**, **per-page NTAG21x ACK (`0x0A`) vs NACK (`0x00`/`0x01`/`0x04`/`0x05`) validation** that stops immediately on failure, **post-operation `CFG0` (`AUTH0`) + `CFG1` (`ACCESS PROT`) read-back verification**, and distinct reporting for **`Complete Success`**, **`Partial Configuration`**, **`Aborted Before Write`**, and **`Failed`**.
 
 ### 7. 🔬 Protocol Research Laboratory & Safe APDU Inspector
 - Educational deep-dives across **13.56 MHz Modulation**, **Anti-Collision & Cascade Levels**, **ISO 14443-4**, **ISO 15693**, **NDEF Framing**, **ISO 7816-4 APDUs**, and **Contactless Cryptography**.
-- **Safe APDU Inspector**: Curated read-only presets (`Select NDEF AID`, `Select EF.CC`, `READ BINARY`, `DESFire GET_VERSION`, `2PAY.SYS.DDF01`), CLA/INS/P1/P2 frame parser, ISO 7816-4 `SW1/SW2` status-word decoder, and a safety policy blocking destructive/key-change `INS` bytes (`0xD6`, `0xDC`, `0xE4`, `0xC4`, `0xFC`, `0x24`, `0x2C`).
+- **Safe APDU Inspector (Strict Default-Deny Allowlist)**: Curated read-only presets (`Select NDEF AID`, `Select EF.CC`, `READ BINARY`, `DESFire GET_VERSION`, `DESFire Additional Frame 90 AF`, `2PAY.SYS.DDF01`), ISO 7816-4 Case 1–4S `CLA`/`INS`/`P1`/`P2`/`Lc`/`Le` structural parser, `SW1/SW2` status-word decoder, and a **default-deny allowlist** that rejects any unknown or write/key-modifying APDU by default.
 
 ---
 
@@ -158,16 +158,16 @@ For tags you own and are authorized to configure (after disarming Read-Only Safe
 
 <br />
 
-`ExternalHardwareManager` enumerates live Android USB Host OTG (`UsbManager`) and paired Bluetooth (`BluetoothManager`) devices through pluggable `ExternalNfcReaderDriver` adapters—honestly reporting `Connected & Ready`, `Permission Required`, `Protocol Bridge Needed`, `Not Connected`, or `Host Feature Unavailable`:
+`ExternalHardwareManager` enumerates live Android USB Host OTG (`UsbManager`) and paired Bluetooth (`BluetoothManager`) devices through pluggable `ExternalNfcReaderDriver` adapters with an explicit **4-stage lifecycle** (`Detected` → `Permission Granted` → `Protocol Initialized` → `Operational`) backed by real `UsbCcidTransport` (USB-IF CCID Rev 1.1 bulk framing) and `Pn532HsuTransport` (NXP PN532 115200-baud HSU framing):
 
-| Reader Family | Interface | USB VID / PID / Class | Supported Operations | Android Notes |
+| Reader Family | Interface | USB VID / PID / Class | Implemented Transport | Current Maturity |
 | :--- | :--- | :--- | :--- | :--- |
-| **ACS ACR122U** | USB OTG CCID | `0x072F` / `0x2200` | ISO 14443-A/B, MIFARE Classic, FeliCa, PC/SC APDU | Requires USB OTG host power (some phones need powered hub) |
-| **ACS ACR1252U** | USB OTG CCID | `0x072F` / `0x223B` | ISO 14443-A/B, DESFire, FeliCa, Extended APDU | NFC Forum certified; stable USB-C OTG power profile |
-| **NXP PN532** | USB-UART OTG | `CP210x` / `FT232R` / `CH340` | HSU 115200 baud, ISO 14443-A, MIFARE, NTAG | Set board DIP switches to HSU (High-Speed UART) |
-| **Proxmark3** | USB CDC-ACM | `0x9AC4:0x4B8F` / `0x2D2D:0x504D` | Authorized antenna telemetry & protocol inspection | Offensive/cloning commands excluded by policy |
-| **Generic USB CCID** | USB OTG CCID | USB Class `0x0B` | ISO 7816-4 T=0 / T=1, dual-interface ISO-DEP | Contactless support depends on reader RF antenna |
-| **Bluetooth / BLE NFC** | BLE GATT / SPP | Paired BT Device | Wireless ISO 14443-A/B & NDEF diagnostics | Requests Android 12+ `BLUETOOTH_CONNECT`/`SCAN` at runtime |
+| **ACS ACR122U** | USB OTG CCID | `0x072F` / `0x2200` | `UsbCcidTransport` (`GetSlotStatus`, `IccPowerOn`, `XfrBlock`) | Live CCID bulk probe & ATR ready (some phones need powered hub) |
+| **ACS ACR1252U** | USB OTG CCID | `0x072F` / `0x223B` | `UsbCcidTransport` (`GetSlotStatus`, `IccPowerOn`, `XfrBlock`) | Live CCID bulk probe & ATR ready |
+| **NXP PN532** | USB-UART OTG | `CP210x` / `FT232R` / `CH340` | `Pn532HsuTransport` (115200 baud, `GetFirmwareVersion`, `SAMConfiguration`, `InListPassiveTarget`) | Live HSU firmware & SAM handshake ready |
+| **Proxmark3** | USB CDC-ACM | `0x9AC4:0x4B8F` / `0x2D2D:0x504D` | USB CDC interface claim & diagnostics | Interface detection active; full NG framing scheduled in P5 |
+| **Generic USB CCID** | USB OTG CCID | USB Class `0x0B` | `UsbCcidTransport` (CCID Rev 1.1) | Live CCID bulk probe ready |
+| **Bluetooth / BLE NFC** | BLE GATT / SPP | Paired BT Device | `BluetoothManager` bonded discovery | Reported as `Permission Granted` until vendor GATT profile added |
 
 ---
 
@@ -259,8 +259,10 @@ The compiled APK is output to `app/build/outputs/apk/debug/`.
 
 ### 2. Run Automated Test Suites
 ```bash
-# Fast JVM unit tests: Detection Engine, NDEF, APDU, Memory Diff, Security, Recovery, Crypto & Sanitization
+# Fast JVM unit tests: Detection Engine, Allowlist APDU, NTAG ACK/NACK Validation,
+# USB CCID & PN532 HSU Transports, NDEF, Memory Diff, Security, Recovery, Crypto & Sanitization
 ./gradlew :app:testDebugUnitTest \
+  --tests "com.example.nfcx.HardenedProtocolAndTransportTest" \
   --tests "com.example.nfcx.IntelligentNfcDetectionEngineTest" \
   --tests "com.example.nfcx.NfcEngineUnitTest" \
   --tests "com.example.nfcx.SecurityAndReportExporterTest"
@@ -275,10 +277,52 @@ No NFC tag on your desk? Open **Scanner → Developer Simulation Tag Environment
 - `NTAG213 — Permanently Locked` (Static & Dynamic OTP locks active)
 - `NTAG213 — Open Programmable` (Multi-record Text + URI NDEF)
 - `MIFARE Classic 1K — Access Card` (16 sectors auth-gated, probable SAK `0x08`)
-- `MIFARE DESFire EV2 — ISO-DEP` (Confirmed DESFire `GET_VERSION`, Type 4 NDEF)
+- `MIFARE DESFire EV2 — ISO-DEP` (Protocol-confirmed DESFire `GET_VERSION`, Type 4 NDEF)
 - `ISO 15693 — ICODE SLIX` (NFC-V vicinity 28 blocks)
 - `ISO 14443-4B — Smart Card` (NFC-B PUPI, AFI & 256B FSC Protocol Info)
 - `MIFARE Ultralight C — 3DES Type 2` (192B probable Ultralight C)
+
+---
+
+## 📋 Physical Hardware Validation Matrix
+
+Because Android NFC controllers (NXP, Broadcom, STMicroelectronics) differ in proprietary tag support and RF timing, physical validation should be tracked across real tags and multiple handset controllers:
+
+| Tag Family | Protocol / Tech | NXP NFC Controller (Pixel/Xiaomi/OnePlus) | STMicro / Samsung NFC | Broadcom NFC | Expected NFC-X Behavior |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| **NTAG213 / 215 / 216** | ISO 14443-3A (`NfcA`) | `GET_VERSION` + Full Page Dump | `GET_VERSION` + Full Page Dump | `GET_VERSION` + Full Page Dump | Protocol-confirmed via `0x60`; `CFG0`/`CFG1` decoded; `PWD`/`PACK` write-only |
+| **MIFARE Classic 1K / 4K** | Proprietary (`MifareClassic`) | Native `MifareClassic` supported | Varies by model | Often `NfcA` only | Always classified **Probable** (`SAK` alone is non-unique); sectors auth-gated |
+| **MIFARE Ultralight / C / EV1** | ISO 14443-3A (`MifareUltralight`) | Full Type 2 read | Full Type 2 read | Full Type 2 read | EV1 protocol-confirmed via `0x60`; Original/C classified Probable |
+| **MIFARE DESFire EV1/EV2/EV3** | ISO 14443-4 (`IsoDep`) | `90 60` + Type 4 NDEF | `90 60` + Type 4 NDEF | `90 60` + Type 4 NDEF | Protocol-confirmed via wrapped `GET_VERSION`; private files remain encrypted |
+| **ISO 15693 (ICODE SLIX)** | NFC-V (`NfcV`) | `0x2B` SysInfo + Blocks | `0x2B` SysInfo + Blocks | `0x2B` SysInfo + Blocks | Block geometry & accessible blocks mapped; locked blocks flagged |
+| **ISO 14443-4B** | NFC-B (`NfcB` + `IsoDep`) | PUPI, AFI, FSC, FWI | PUPI, AFI, FSC, FWI | PUPI, AFI, FSC, FWI | Protocol Info decoded; ISO 7816-4 read-only allowlist active |
+
+---
+
+## ⚠️ Technical Limitations & Transparency
+
+NFC-X Advanced is intentionally transparent about hardware, OS, and cryptographic boundaries:
+
+- **Forgotten Passwords & Lost Keys**: NXP NTAG21x `PWD`/`PACK`, MIFARE Classic sector keys, and DESFire AES/3DES master keys have no manufacturer backdoor. If owner credentials are lost, the protected memory cannot be legitimately unlocked without issuer reissuance.
+- **Permanent Hardware Lock Bits**: Static lock bytes, dynamic lock bytes, `CFGLCK`, and `Ndef.makeReadOnly()` blow one-time programmable (OTP) fuses in silicon and can **never** be reversed by any software.
+- **Encrypted Access, Payment & Transit Cards**: Commercial access badges, EMV payment cards, and transit smart cards protect private data with hardware-enforced cryptography. NFC-X only inspects public anti-collision metadata and non-privileged read-only endpoints.
+- **125 kHz LF RFID Limitation**: Built-in Android NFC radios operate exclusively at **13.56 MHz (HF)**. Inspecting 125 kHz LF transponders (EM4100, HID Prox, T5577) physically requires an external LF reader such as a Proxmark3.
+- **Android HCE Limitations**: Android Host Card Emulation (HCE) only emulates ISO 14443-4 (`ISO-DEP`) AID-routed smart-card applications with randomized UIDs; it cannot replace legacy UID-only access badges or proprietary MIFARE Classic cards.
+- **External Reader Driver Stages**: USB CCID (`UsbCcidTransport`) and NXP PN532 HSU (`Pn532HsuTransport`) protocol handshakes are implemented; Proxmark3 NG packet framing and vendor-specific Bluetooth GATT APDU tunnels are tracked in the roadmap and honestly reported by stage (`Detected` → `Permission Granted` → `Protocol Initialized` → `Operational`).
+
+---
+
+## 🧭 Development Roadmap
+
+| Phase | Scope | Status |
+| :---: | :--- | :---: |
+| **P0** | Strict default-deny APDU allowlist (`CLA`/`INS`/`P1`/`P2` + Case 1–4 length validation) & NTAG21x per-write ACK/NACK verification with `PARTIAL_CONFIGURATION` reporting | ✅ Completed |
+| **P1** | Hardware-confirmed protocol response vs cryptographic silicon authenticity clarity & discrepancy evidence terminology | ✅ Completed |
+| **P2** | Real USB CCID Rev 1.1 bulk transport (`GetSlotStatus`/`IccPowerOn`/`XfrBlock`), NXP PN532 HSU framing (`GetFirmwareVersion`/`SAMConfiguration`), and 4-stage external reader lifecycle | ✅ Completed |
+| **P3** | Real-device physical test matrix validation across NXP/Broadcom/ST Android NFC controllers & tag families | 🔜 Planned |
+| **P4** | Optional NXP ECC originality signature (`READ_SIG 0x3C`) verification against documented public keys | 🔜 Planned |
+| **P5** | Full Proxmark3 CDC-NG telemetry framing & vendor Bluetooth GATT profiles (e.g. ACR1255U-J1) | 🔜 Planned |
+| **P6** | Extended ISO 7816-4 diagnostic suites & signed offline diagnostic archive export | 🔜 Planned |
 
 ---
 

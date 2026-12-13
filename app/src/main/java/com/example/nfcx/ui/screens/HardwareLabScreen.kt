@@ -56,7 +56,8 @@ import com.example.ui.theme.AmberWarning
 fun HardwareLabScreen(
     uiState: NfcXUiState,
     onRefreshHardware: () -> Unit,
-    onRequestUsbPermissions: () -> Unit
+    onRequestUsbPermissions: () -> Unit,
+    onProbeReader: (String) -> Unit
 ) {
     val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -110,7 +111,7 @@ fun HardwareLabScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "USB Host OTG • CCID • PN532 UART • Proxmark3 • Bluetooth NFC",
+                            text = "USB Host OTG • CCID Rev 1.1 • PN532 HSU • Proxmark3 • Bluetooth NFC",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -123,7 +124,7 @@ fun HardwareLabScreen(
         item {
             CyberPanel(
                 title = "Android Host Interfaces",
-                subtitle = "Real USB Host OTG & Bluetooth hardware enumeration",
+                subtitle = "Lifecycle: Detected -> Permission Granted -> Protocol Initialized -> Operational",
                 icon = Icons.Default.Usb
             ) {
                 KeyValueTelemetryRow("USB Host (OTG) Support", if (uiState.usbHostSupported) "Supported" else "Not Present")
@@ -170,9 +171,10 @@ fun HardwareLabScreen(
         // 3. Reader Cards (Live Attached + Compatibility Matrix)
         items(uiState.externalReaders, key = { it.id }) { reader ->
             val statusColor = when (reader.compatibilityStatus) {
-                ReaderCompatibilityStatus.CONNECTED_READY -> MaterialTheme.colorScheme.tertiary
-                ReaderCompatibilityStatus.PERMISSION_REQUIRED -> AmberWarning
-                ReaderCompatibilityStatus.DRIVER_BRIDGE_REQUIRED -> MaterialTheme.colorScheme.primary
+                ReaderCompatibilityStatus.OPERATIONAL -> MaterialTheme.colorScheme.tertiary
+                ReaderCompatibilityStatus.PROTOCOL_INITIALIZED -> MaterialTheme.colorScheme.primary
+                ReaderCompatibilityStatus.PERMISSION_GRANTED -> MaterialTheme.colorScheme.secondary
+                ReaderCompatibilityStatus.DETECTED -> AmberWarning
                 ReaderCompatibilityStatus.NOT_CONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
                 ReaderCompatibilityStatus.UNSUPPORTED_ON_HOST -> MaterialTheme.colorScheme.error
             }
@@ -180,21 +182,65 @@ fun HardwareLabScreen(
                 title = reader.name,
                 subtitle = "${reader.modelFamily} • ${reader.connectionType.label}",
                 icon = if (reader.connectionType == ReaderConnectionType.BLUETOOTH_BLE) Icons.Default.Bluetooth else Icons.Default.Usb,
-                accentColor = if (reader.isCurrentlyAttached) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
+                accentColor = if (reader.isCurrentlyAttached) statusColor else MaterialTheme.colorScheme.secondary,
                 trailing = {
                     StatusPill(label = reader.compatibilityStatus.label, color = statusColor)
                 }
             ) {
+                if (reader.isCurrentlyAttached) {
+                    val activeStage = when (reader.compatibilityStatus) {
+                        ReaderCompatibilityStatus.DETECTED -> 1
+                        ReaderCompatibilityStatus.PERMISSION_GRANTED -> 2
+                        ReaderCompatibilityStatus.PROTOCOL_INITIALIZED -> 3
+                        ReaderCompatibilityStatus.OPERATIONAL -> 4
+                        else -> 0
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            1 to "1. Detected",
+                            2 to "2. Permitted",
+                            3 to "3. Protocol Init",
+                            4 to "4. Operational"
+                        ).forEach { (step, label) ->
+                            StatusPill(
+                                label = label,
+                                color = if (activeStage >= step) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
+                                showDot = activeStage >= step
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 if (reader.vendorIdHex != null || reader.productIdHex != null) {
                     KeyValueTelemetryRow("USB VID / PID", "${reader.vendorIdHex ?: "-"} / ${reader.productIdHex ?: "-"}", monoValue = true)
                 }
-                KeyValueTelemetryRow("Firmware / Spec", reader.firmwareInfo)
+                KeyValueTelemetryRow("Transport / Firmware", reader.firmwareInfo)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = reader.compatibilityNotes,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (reader.isCurrentlyAttached) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { onProbeReader(reader.id) },
+                        enabled = !uiState.isBusy && reader.compatibilityStatus != ReaderCompatibilityStatus.DETECTED,
+                        modifier = Modifier.fillMaxWidth().testTag("probe_reader_${reader.id}")
+                    ) {
+                        Text(
+                            if (reader.compatibilityStatus == ReaderCompatibilityStatus.DETECTED) {
+                                "Grant USB Permission First"
+                            } else {
+                                "Initialize Protocol / Probe Reader"
+                            }
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
