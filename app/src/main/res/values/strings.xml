@@ -1,0 +1,45 @@
+<resources>
+    <string name="app_name">NFC-X Advanced</string>
+    <string name="app_subtitle">NFC &amp; RFID Diagnostics Platform</string>
+
+    <!-- Navigation -->
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_scanner">Scanner</string>
+    <string name="nav_tag_explorer">Tag Explorer</string>
+    <string name="nav_memory_studio">Memory Studio</string>
+    <string name="nav_security_analyzer">Security Analyzer</string>
+    <string name="nav_recovery_assistant">Recovery Assistant</string>
+    <string name="nav_hardware_lab">Hardware Lab</string>
+    <string name="nav_protocol_lab">Protocol Lab</string>
+    <string name="nav_history">History</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_modules">Modules</string>
+    <string name="cd_open_drawer">Open navigation menu</string>
+    <string name="cd_nfc_hero">NFC transponder hardware diagnostic visual</string>
+    <string name="cd_hardware_lab_hero">External USB and contactless RF reader hardware bench</string>
+
+    <!-- Status & Badges -->
+    <string name="status_nfc_ready">NFC Hardware Active</string>
+    <string name="status_nfc_disabled">NFC Radio Disabled</string>
+    <string name="status_nfc_unavailable">No Built-in NFC Radio</string>
+    <string name="status_readonly_active">Read-Only Safe Mode</string>
+    <string name="status_write_armed">Authorized Write Armed</string>
+    <string name="status_offline_only">Local Offline Enforced</string>
+    <string name="badge_dev_simulation">DEV SIMULATION</string>
+
+    <!-- Actions -->
+    <string name="action_start_scan">Open Live Scanner</string>
+    <string name="action_enable_nfc">Open NFC Settings</string>
+    <string name="action_refresh_hardware">Scan External Readers</string>
+    <string name="action_export_json">Export JSON</string>
+    <string name="action_export_csv">Export CSV</string>
+    <string name="action_export_pdf">Export PDF</string>
+    <string name="action_import_json">Import Report</string>
+    <string name="action_confirm">Confirm Operation</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+
+    <!-- Safety Warnings -->
+    <string name="ethical_boundary_notice">Authorized Diagnostics Only: NFC-X Advanced never performs password brute-forcing, unauthorized key extraction, cryptographic bypasses, replay attacks, or access-card cloning.</string>
+    <string name="destructive_operation_warning">Warning: This operation modifies tag memory or lock bits. Permanent lock configurations cannot be undone on hardware. Proceed only on tags you own and are authorized to configure.</string>
+</resources>

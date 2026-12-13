@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ACS ACR122U (0x072F:0x2200) -->
+    <usb-device vendor-id="1839" product-id="8704" />
+    <!-- ACS ACR1252U (0x072F:0x223B) -->
+    <usb-device vendor-id="1839" product-id="8763" />
+    <!-- Generic USB CCID Smart Card Class (class 0x0B = 11) -->
+    <usb-device class="11" />
+    <!-- Proxmark3 Iceman / RRG CDC (0x9AC4:0x4B8F) -->
+    <usb-device vendor-id="39620" product-id="19343" />
+    <!-- Silicon Labs CP210x UART bridge (PN532 USB adapters) -->
+    <usb-device vendor-id="4292" product-id="60000" />
+    <!-- FTDI FT232R UART bridge (PN532 USB adapters) -->
+    <usb-device vendor-id="1027" product-id="24577" />
+    <!-- CH340 USB-Serial bridge (PN532 USB adapters) -->
+    <usb-device vendor-id="6790" product-id="29987" />
+</resources>
