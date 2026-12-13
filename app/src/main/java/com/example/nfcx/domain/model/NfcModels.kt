@@ -264,6 +264,65 @@ data class SecurityFinding(
 )
 
 @Serializable
+enum class NdefWriteCapabilityState(val label: String) {
+    WRITABLE("NDEF Writable"),
+    NDEF_READ_ONLY("NDEF Read-Only (Not Proven OTP)"),
+    UNSUPPORTED_OR_NOT_NDEF("No Writable NDEF Interface"),
+    UNKNOWN("NDEF Write Status Unknown")
+}
+
+@Serializable
+enum class OtpMemoryLockState(val label: String) {
+    NONE("OTP Memory Locks Clear"),
+    PARTIAL_OTP_LOCK("Partial OTP Hardware Lock"),
+    FULL_OTP_LOCK("Full User Memory OTP Locked"),
+    UNKNOWN("OTP Lock Pages Unreadable / Unverified"),
+    NOT_APPLICABLE("Not Applicable (Key/File Access Model)")
+}
+
+@Serializable
+enum class ConfigLockState(val label: String) {
+    UNLOCKED("Config Unlocked (CFGLCK=0)"),
+    PERMANENTLY_LOCKED("Config Permanently Locked (CFGLCK=1)"),
+    PROTECTED_UNREADABLE("Config Protected / Unreadable"),
+    UNKNOWN("Config Lock Status Unknown"),
+    NOT_APPLICABLE("Not Applicable")
+}
+
+@Serializable
+data class DecodedLockRange(
+    val startPage: Int,
+    val endPage: Int,
+    val source: String,
+    val bitLabel: String
+) {
+    fun containsPage(page: Int): Boolean = page in startPage..endPage
+    fun rangeLabel(): String = if (startPage == endPage) "Page $startPage" else "Pages $startPage–$endPage"
+}
+
+@Serializable
+data class DecodedLockState(
+    val staticLockInspected: Boolean = false,
+    val dynamicLockInspected: Boolean = false,
+    val ccLocked: Boolean = false,
+    val lockedRanges: List<DecodedLockRange> = emptyList(),
+    val lockedUserPagesCount: Int = 0,
+    val totalUserPagesCount: Int = 0,
+    val blockLockControls: List<String> = emptyList(),
+    val reservedBitsNotes: List<String> = emptyList(),
+    val rawStaticLockHex: String? = null,
+    val rawDynamicLockHex: String? = null
+) {
+    val hasAnyVerifiedOtpLock: Boolean
+        get() = ccLocked || lockedRanges.isNotEmpty()
+
+    fun isPageOtpLocked(page: Int): Boolean {
+        if (page == 3 && ccLocked) return true
+        return lockedRanges.any { it.containsPage(page) }
+    }
+}
+
+@Serializable
 data class SecurityAnalysis(
     val overallStatus: String,
     val protectionLevel: String,
@@ -282,7 +341,11 @@ data class SecurityAnalysis(
     val cryptoCapabilities: List<String>,
     val keyManagementRequirements: String,
     val unavailableMetadata: List<String>,
-    val findings: List<SecurityFinding>
+    val findings: List<SecurityFinding>,
+    val ndefWriteState: NdefWriteCapabilityState = NdefWriteCapabilityState.UNKNOWN,
+    val otpMemoryLockState: OtpMemoryLockState = OtpMemoryLockState.UNKNOWN,
+    val configLockState: ConfigLockState = ConfigLockState.UNKNOWN,
+    val decodedLockState: DecodedLockState? = null
 )
 
 @Serializable
@@ -295,6 +358,21 @@ enum class RecoveryCategory(val label: String) {
 }
 
 @Serializable
+enum class CapabilityVerdict(val label: String) {
+    POSSIBLE("Possible"),
+    REQUIRES_CREDENTIALS("Requires Owner Credentials"),
+    IMPOSSIBLE_PERMANENT("Impossible (Permanent / Unsupported)"),
+    UNKNOWN("Unverified")
+}
+
+@Serializable
+data class RecoveryCapabilityItem(
+    val capability: String,
+    val verdict: CapabilityVerdict,
+    val reason: String
+)
+
+@Serializable
 data class RecoveryPlan(
     val category: RecoveryCategory,
     val headline: String,
@@ -303,7 +381,12 @@ data class RecoveryPlan(
     val permanentLockAssessment: String,
     val encryptedAccessCardGuidance: List<String>,
     val recommendedNextSteps: List<String>,
-    val ethicalSafeguardNotice: String
+    val ethicalSafeguardNotice: String,
+    val capabilityMatrix: List<RecoveryCapabilityItem> = emptyList(),
+    val migrationRecommendation: String = "",
+    val recommendedReplacementChip: String = "",
+    val canModifyWithCredentials: Boolean? = null,
+    val readableUserBytesEstimate: Int = 0
 )
 
 @Serializable

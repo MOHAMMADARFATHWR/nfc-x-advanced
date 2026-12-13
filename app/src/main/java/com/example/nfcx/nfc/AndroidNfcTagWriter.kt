@@ -127,6 +127,8 @@ class AndroidNfcTagWriter {
         val messageBytes = message.toByteArray()
         val ndef = Ndef.get(tag)
         if (ndef != null) {
+            val steps = mutableListOf<String>()
+            var currentStep = "Pre-check NDEF handle"
             return runCatching {
                 ndef.connect()
                 val preCheck = "Pre-check: NDEF writable=${ndef.isWritable}, max=${ndef.maxSize} B, payload=${messageBytes.size} B"
@@ -138,7 +140,8 @@ class AndroidNfcTagWriter {
                         operationName = operationLabel,
                         preValidationSummary = preCheck,
                         postVerificationSummary = "Aborted prior to write.",
-                        message = "Tag is read-only or permanently locked."
+                        message = "Tag is read-only or permanently locked.",
+                        failedStep = "Pre-check writability"
                     )
                 }
                 if (messageBytes.size > ndef.maxSize) {
@@ -149,57 +152,112 @@ class AndroidNfcTagWriter {
                         operationName = operationLabel,
                         preValidationSummary = preCheck,
                         postVerificationSummary = "Aborted prior to write.",
-                        message = "Payload (${messageBytes.size} B) exceeds tag capacity (${ndef.maxSize} B)."
+                        message = "Payload (${messageBytes.size} B) exceeds tag capacity (${ndef.maxSize} B).",
+                        failedStep = "Pre-check capacity"
                     )
                 }
+                steps += "Validated NDEF writability & capacity (${messageBytes.size}/${ndef.maxSize} B)"
+
+                currentStep = "Write NDEF message"
                 ndef.writeNdefMessage(message)
-                val verified = ndef.ndefMessage?.toByteArray()
+                steps += "Transmitted NDEF payload (${messageBytes.size} B)"
+
+                currentStep = "Post-write read-back verification"
+                val verified = runCatching { ndef.ndefMessage?.toByteArray() }.getOrNull()
                 val matches = verified != null && verified.contentEquals(messageBytes)
                 ndef.close()
+                if (matches) {
+                    steps += "Verified read-back matches ${messageBytes.size} B"
+                }
                 TagOperationResult(
                     success = matches,
                     outcome = if (matches) TagOperationOutcome.COMPLETE_SUCCESS else TagOperationOutcome.PARTIAL_CONFIGURATION,
                     operationName = operationLabel,
                     preValidationSummary = preCheck,
-                    postVerificationSummary = if (matches) "Post-verify PASS: Read-back matches ${messageBytes.size} bytes." else "Post-verify WARN: Tag read-back differed after write.",
-                    message = if (matches) "Authorized NDEF write verified." else "Write transmitted but read-back verification failed."
+                    postVerificationSummary = if (matches) {
+                        "Post-verify PASS: Read-back matches ${messageBytes.size} bytes."
+                    } else {
+                        "Post-verify WARN: Write completed, but read-back returned ${verified?.size ?: 0} bytes (expected ${messageBytes.size} B). Re-scan tag to verify state."
+                    },
+                    message = if (matches) "Authorized NDEF write verified." else "Partial verification: write transmitted but read-back did not match.",
+                    completedSteps = steps,
+                    failedStep = if (matches) null else currentStep
                 )
             }.getOrElse { err ->
                 runCatching { ndef.close() }
+                val wrote = steps.any { it.startsWith("Transmitted") }
                 TagOperationResult(
                     success = false,
-                    outcome = TagOperationOutcome.FAILED,
+                    outcome = if (wrote) TagOperationOutcome.PARTIAL_CONFIGURATION else TagOperationOutcome.FAILED,
                     operationName = operationLabel,
                     preValidationSummary = "NDEF handle acquired.",
-                    postVerificationSummary = "Operation failed.",
-                    message = "Write error: ${err.message ?: "Tag communication lost"}"
+                    postVerificationSummary = if (wrote) {
+                        "Write was transmitted before RF error during $currentStep. Re-scan tag to inspect final payload."
+                    } else {
+                        "Operation failed during $currentStep."
+                    },
+                    message = "Write error: ${err.message ?: "Tag communication lost"}",
+                    completedSteps = steps,
+                    failedStep = currentStep
                 )
             }
         }
 
         val formatable = NdefFormatable.get(tag)
         if (formatable != null) {
+            val steps = mutableListOf<String>()
+            var currentStep = "Format via NdefFormatable"
             return runCatching {
                 formatable.connect()
                 formatable.format(message)
                 formatable.close()
+                steps += "Formatted tag to NDEF (${messageBytes.size} B)"
+
+                // Post-format verification: reconnect via Ndef to confirm formatted payload read-back
+                currentStep = "Post-format NDEF read-back verification"
+                val postNdef = Ndef.get(tag)
+                val verifiedBytes = if (postNdef != null) {
+                    runCatching {
+                        postNdef.connect()
+                        val readBack = postNdef.ndefMessage?.toByteArray()
+                        postNdef.close()
+                        readBack
+                    }.getOrElse {
+                        runCatching { postNdef.close() }
+                        null
+                    }
+                } else null
+
+                val matches = verifiedBytes != null && verifiedBytes.contentEquals(messageBytes)
+                if (matches) {
+                    steps += "Verified formatted NDEF read-back (${messageBytes.size} B)"
+                }
+
                 TagOperationResult(
-                    success = true,
-                    outcome = TagOperationOutcome.COMPLETE_SUCCESS,
-                    operationName = "$operationLabel (Auto-Format)",
-                    preValidationSummary = "Pre-check: Tag supports NdefFormatable; payload ${messageBytes.size} B.",
-                    postVerificationSummary = "Tag formatted to NDEF and initial payload written.",
-                    message = "Tag formatted and written successfully."
+                    success = matches,
+                    outcome = if (matches) TagOperationOutcome.COMPLETE_SUCCESS else TagOperationOutcome.PARTIAL_CONFIGURATION,
+                    operationName = "$operationLabel (Format + Verify)",
+                    preValidationSummary = "Pre-check: Tag supports NdefFormatable; target payload ${messageBytes.size} B.",
+                    postVerificationSummary = if (matches) {
+                        "Post-verify PASS: Tag formatted to NDEF and read-back matched ${messageBytes.size} bytes."
+                    } else {
+                        "Post-verify INCOMPLETE: Format command succeeded, but Android could not confirm post-format NDEF read-back on the same RF session. Re-scan tag to verify."
+                    },
+                    message = if (matches) "Tag formatted and verified." else "Format completed — re-scan tag to verify NDEF structure.",
+                    completedSteps = steps,
+                    failedStep = if (matches) null else currentStep
                 )
             }.getOrElse { err ->
                 runCatching { formatable.close() }
                 TagOperationResult(
                     success = false,
-                    outcome = TagOperationOutcome.FAILED,
+                    outcome = if (steps.isNotEmpty()) TagOperationOutcome.PARTIAL_CONFIGURATION else TagOperationOutcome.FAILED,
                     operationName = operationLabel,
                     preValidationSummary = "NdefFormatable handle acquired.",
-                    postVerificationSummary = "Format failed.",
-                    message = "Format error: ${err.message ?: "Communication error"}"
+                    postVerificationSummary = "Format failed during $currentStep.",
+                    message = "Format error: ${err.message ?: "Communication error"}",
+                    completedSteps = steps,
+                    failedStep = currentStep
                 )
             }
         }
@@ -210,7 +268,8 @@ class AndroidNfcTagWriter {
             operationName = operationLabel,
             preValidationSummary = "Pre-check failed: Tag does not expose Ndef or NdefFormatable.",
             postVerificationSummary = "No write attempted.",
-            message = "This tag family does not support standard NDEF writing."
+            message = "This tag family does not support standard NDEF writing.",
+            failedStep = "Pre-check NDEF interface"
         )
     }
 
@@ -226,8 +285,11 @@ class AndroidNfcTagWriter {
             operationName = "Permanent Read-Only Lock",
             preValidationSummary = "Pre-check failed: Tag is not NDEF formatted.",
             postVerificationSummary = "No lock attempted.",
-            message = "Tag must expose NDEF before locking."
+            message = "Tag must expose NDEF before locking.",
+            failedStep = "Pre-check NDEF interface"
         )
+        val steps = mutableListOf<String>()
+        var currentStep = "Pre-check canMakeReadOnly"
         return runCatching {
             ndef.connect()
             val canLock = ndef.canMakeReadOnly()
@@ -239,30 +301,54 @@ class AndroidNfcTagWriter {
                     outcome = TagOperationOutcome.ABORTED_BEFORE_WRITE,
                     operationName = "Permanent Read-Only Lock",
                     preValidationSummary = preCheck,
-                    postVerificationSummary = "Lock aborted.",
-                    message = "Tag does not support NDEF makeReadOnly()."
+                    postVerificationSummary = "Lock aborted before any OTP bit change.",
+                    message = "Tag does not support NDEF makeReadOnly().",
+                    failedStep = currentStep
                 )
             }
+            steps += "Pre-checked canMakeReadOnly=true"
+
+            currentStep = "Execute Ndef.makeReadOnly()"
             val locked = ndef.makeReadOnly()
+            if (locked) steps += "Transmitted permanent read-only lock"
+
+            currentStep = "Post-lock writability check"
             val postWritable = ndef.isWritable
             ndef.close()
+
+            val fullSuccess = locked && !postWritable
+            if (fullSuccess) steps += "Verified Ndef.isWritable=false"
+
             TagOperationResult(
-                success = locked && !postWritable,
-                outcome = if (locked && !postWritable) TagOperationOutcome.COMPLETE_SUCCESS else TagOperationOutcome.PARTIAL_CONFIGURATION,
+                success = fullSuccess,
+                outcome = when {
+                    fullSuccess -> TagOperationOutcome.COMPLETE_SUCCESS
+                    locked -> TagOperationOutcome.PARTIAL_CONFIGURATION
+                    else -> TagOperationOutcome.FAILED
+                },
                 operationName = "Permanent Read-Only Lock",
                 preValidationSummary = preCheck,
-                postVerificationSummary = "Post-verify: locked=$locked, isWritable=$postWritable",
-                message = if (locked && !postWritable) "Tag permanently locked to read-only." else "Lock verification incomplete — re-scan tag."
+                postVerificationSummary = "Post-verify: makeReadOnly=$locked, isWritable=$postWritable. Re-scan in Security Analyzer to confirm individual OTP lock bits.",
+                message = if (fullSuccess) "Tag permanently locked to read-only." else "Lock verification incomplete — re-scan tag immediately.",
+                completedSteps = steps,
+                failedStep = if (fullSuccess) null else currentStep
             )
         }.getOrElse { err ->
             runCatching { ndef.close() }
+            val attempted = steps.any { it.startsWith("Transmitted") }
             TagOperationResult(
                 success = false,
-                outcome = TagOperationOutcome.FAILED,
+                outcome = if (attempted) TagOperationOutcome.PARTIAL_CONFIGURATION else TagOperationOutcome.FAILED,
                 operationName = "Permanent Read-Only Lock",
                 preValidationSummary = "NDEF connection opened.",
-                postVerificationSummary = "Lock failed.",
-                message = "Lock error: ${err.message ?: "Communication error"}"
+                postVerificationSummary = if (attempted) {
+                    "PARTIAL RISK: Lock command transmitted before RF error. Re-scan tag in Security Analyzer to inspect OTP lock bits."
+                } else {
+                    "Lock failed before completion."
+                },
+                message = "Lock error: ${err.message ?: "Communication error"}",
+                completedSteps = steps,
+                failedStep = currentStep
             )
         }
     }

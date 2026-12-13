@@ -281,6 +281,7 @@ fun NfcXAppShell(
                             composable<NfcXRoute.RecoveryAssistant> {
                                 RecoveryAssistantScreen(
                                     uiState = uiState,
+                                    onExportReport = { fmt -> viewModel.exportActiveReport(context, fmt) },
                                     onNavigate = ::navigateTo
                                 )
                             }

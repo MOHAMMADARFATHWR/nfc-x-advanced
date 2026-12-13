@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.nfcx.domain.detection.ChipProfileRegistry
+import com.example.nfcx.domain.model.ChipFamily
 import com.example.nfcx.domain.model.TagOperationOutcome
 import com.example.nfcx.domain.model.TagWriteMode
 import com.example.nfcx.ui.components.ConfidencePill
@@ -43,6 +45,7 @@ import com.example.nfcx.ui.components.CyberPanel
 import com.example.nfcx.ui.components.DestructiveOperationDialog
 import com.example.nfcx.ui.components.EmptyTagStateCard
 import com.example.nfcx.ui.components.KeyValueTelemetryRow
+import com.example.nfcx.ui.components.PermanentLockReviewDialog
 import com.example.nfcx.ui.components.StatusPill
 import com.example.nfcx.ui.navigation.NfcXDestination
 import com.example.nfcx.ui.viewmodel.NfcXUiState
@@ -77,16 +80,64 @@ fun TagExplorerScreen(
     var pendingDestructiveConfirmation by remember { mutableStateOf<Pair<String, PendingTagWriteAction>?>(null) }
 
     pendingDestructiveConfirmation?.let { (warningMsg, action) ->
-        DestructiveOperationDialog(
-            title = "Confirm ${action.label}",
-            warningBody = warningMsg,
-            confirmLabel = "Arm Operation",
-            onConfirm = {
-                pendingDestructiveConfirmation = null
-                onArmWriteAction(action)
-            },
-            onDismiss = { pendingDestructiveConfirmation = null }
-        )
+        val activeReport = uiState.activeReport
+        val chipFamily = activeReport?.chipIdentification?.chipFamily ?: ChipFamily.UNKNOWN
+        val chipProfile = ChipProfileRegistry.profileFor(chipFamily)
+
+        when (action) {
+            PendingTagWriteAction.MakeReadOnly -> {
+                PermanentLockReviewDialog(
+                    operationTitle = "Permanent Read-Only Lock",
+                    chipLabel = activeReport?.chipIdentification?.chipDisplayName ?: "Unscanned NFC Tag (Scan recommended first)",
+                    uidLabel = activeReport?.uidHex,
+                    affectedPages = chipProfile.permanentLockAffectedRegions,
+                    expectedResult = "Tag transitions to permanent read-only (Ndef.isWritable=false). Stored NDEF data remains readable, all future writes are blocked.",
+                    irreversibleConsequences = warningMsg,
+                    requiredKeyword = "LOCK",
+                    confirmButtonLabel = "Arm Permanent Lock",
+                    onConfirm = {
+                        pendingDestructiveConfirmation = null
+                        onArmWriteAction(action)
+                    },
+                    onDismiss = { pendingDestructiveConfirmation = null }
+                )
+            }
+            is PendingTagWriteAction.ConfigureNtagPassword -> {
+                val affected = listOf(
+                    "PWD Page (${chipProfile.pwdPage ?: "43/133/229"}) — 32-bit write-only password",
+                    "PACK Page (${chipProfile.packPage ?: "44/134/230"}) — 16-bit password acknowledge",
+                    "CFG1 ACCESS (${chipProfile.cfg1Page ?: "42/132/228"}) — PROT=${if (action.protectReads) "1 (Read+Write)" else "0 (Write only)"}",
+                    "CFG0 AUTH0 (${chipProfile.cfg0Page ?: "41/131/227"}) — Protection starts at Page ${action.auth0Page}"
+                )
+                PermanentLockReviewDialog(
+                    operationTitle = "NTAG21x Password Configuration",
+                    chipLabel = activeReport?.chipIdentification?.chipDisplayName ?: "NXP NTAG213 / 215 / 216",
+                    uidLabel = activeReport?.uidHex,
+                    affectedPages = affected,
+                    expectedResult = "Pages ${action.auth0Page}+ require PWD_AUTH (0x1B) for ${if (action.protectReads) "READ and WRITE" else "WRITE"} operations. Verified via per-page ACK + CFG0/CFG1 read-back.",
+                    irreversibleConsequences = warningMsg,
+                    requiredKeyword = null,
+                    confirmButtonLabel = "Arm Password Write",
+                    onConfirm = {
+                        pendingDestructiveConfirmation = null
+                        onArmWriteAction(action)
+                    },
+                    onDismiss = { pendingDestructiveConfirmation = null }
+                )
+            }
+            else -> {
+                DestructiveOperationDialog(
+                    title = "Confirm ${action.label}",
+                    warningBody = warningMsg,
+                    confirmLabel = "Arm Operation",
+                    onConfirm = {
+                        pendingDestructiveConfirmation = null
+                        onArmWriteAction(action)
+                    },
+                    onDismiss = { pendingDestructiveConfirmation = null }
+                )
+            }
+        }
     }
 
     LazyColumn(

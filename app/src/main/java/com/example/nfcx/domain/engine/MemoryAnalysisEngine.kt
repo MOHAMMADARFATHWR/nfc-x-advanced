@@ -1,5 +1,6 @@
 package com.example.nfcx.domain.engine
 
+import com.example.nfcx.domain.detection.ChipProfileRegistry
 import com.example.nfcx.domain.model.ChipFamily
 import com.example.nfcx.domain.model.ChipIdentification
 import com.example.nfcx.domain.model.MemoryAccessState
@@ -8,6 +9,7 @@ import com.example.nfcx.domain.model.MemoryLayout
 import com.example.nfcx.domain.model.MemoryPage
 import com.example.nfcx.domain.model.MemorySectionType
 import com.example.nfcx.domain.model.RawTagSnapshot
+import com.example.nfcx.domain.security.LockBitDecoder
 
 /**
  * Advanced memory inspection & authorized scan diff engine.
@@ -18,9 +20,9 @@ class MemoryAnalysisEngine {
 
     fun analyze(snapshot: RawTagSnapshot, chip: ChipIdentification): MemoryLayout {
         return when (chip.chipFamily) {
-            ChipFamily.NTAG213 -> buildNtagLayout(snapshot, totalPages = 45, userStart = 4, userEnd = 39, dynLockPage = 40, cfg0Page = 41, cfg1Page = 42, pwdPage = 43, packPage = 44)
-            ChipFamily.NTAG215 -> buildNtagLayout(snapshot, totalPages = 135, userStart = 4, userEnd = 129, dynLockPage = 130, cfg0Page = 131, cfg1Page = 132, pwdPage = 133, packPage = 134)
-            ChipFamily.NTAG216 -> buildNtagLayout(snapshot, totalPages = 231, userStart = 4, userEnd = 225, dynLockPage = 226, cfg0Page = 227, cfg1Page = 228, pwdPage = 229, packPage = 230)
+            ChipFamily.NTAG213,
+            ChipFamily.NTAG215,
+            ChipFamily.NTAG216 -> buildNtagLayout(snapshot, chip.chipFamily)
             ChipFamily.MIFARE_ULTRALIGHT,
             ChipFamily.MIFARE_ULTRALIGHT_C,
             ChipFamily.MIFARE_ULTRALIGHT_EV1,
@@ -35,15 +37,18 @@ class MemoryAnalysisEngine {
 
     private fun buildNtagLayout(
         snapshot: RawTagSnapshot,
-        totalPages: Int,
-        userStart: Int,
-        userEnd: Int,
-        dynLockPage: Int,
-        cfg0Page: Int,
-        cfg1Page: Int,
-        pwdPage: Int,
-        packPage: Int
+        family: ChipFamily
     ): MemoryLayout {
+        val profile = ChipProfileRegistry.profileFor(family)
+        val totalPages = profile.totalPages
+        val userStart = profile.userStartPage ?: 4
+        val userEnd = profile.userEndPage ?: 39
+        val dynLockPage = profile.dynamicLockPage ?: 40
+        val cfg0Page = profile.cfg0Page ?: 41
+        val cfg1Page = profile.cfg1Page ?: 42
+        val pwdPage = profile.pwdPage ?: 43
+        val packPage = profile.packPage ?: 44
+
         val page2Bytes = snapshot.readablePages[2]?.let { runCatching { HexUtils.hexToBytes(it) }.getOrNull() }
         val staticLock0 = page2Bytes?.getOrNull(2)?.toInt()?.and(0xFF) ?: 0
         val staticLock1 = page2Bytes?.getOrNull(3)?.toInt()?.and(0xFF) ?: 0
@@ -51,15 +56,11 @@ class MemoryAnalysisEngine {
         val cfg0Bytes = snapshot.readablePages[cfg0Page]?.let { runCatching { HexUtils.hexToBytes(it) }.getOrNull() }
         val cfg1Bytes = snapshot.readablePages[cfg1Page]?.let { runCatching { HexUtils.hexToBytes(it) }.getOrNull() }
 
+        val decodedLocks = LockBitDecoder.decodeType2Locks(family, page2Bytes, dynLockBytes)
         val auth0 = cfg0Bytes?.getOrNull(3)?.toInt()?.and(0xFF) ?: 0xFF
         val accessByte = cfg1Bytes?.getOrNull(0)?.toInt()?.and(0xFF) ?: 0x00
         val protReadAndWrite = (accessByte and 0x80) != 0
         val cfgLocked = (accessByte and 0x40) != 0
-        val hasDynLocks = dynLockBytes != null && (
-            (dynLockBytes.getOrNull(0)?.toInt()?.and(0xFF) ?: 0) != 0 ||
-                (dynLockBytes.getOrNull(1)?.toInt()?.and(0xFF) ?: 0) != 0 ||
-                (dynLockBytes.getOrNull(2)?.toInt()?.and(0xFF) ?: 0) != 0
-            )
 
         val pages = mutableListOf<MemoryPage>()
         var accessibleBytes = 0
@@ -77,13 +78,7 @@ class MemoryAnalysisEngine {
                 else -> MemorySectionType.AUTH_SECRET
             }
 
-            val isStaticallyLocked = when (p) {
-                3 -> (staticLock0 and 0x08) != 0
-                in 4..7 -> (staticLock0 and (1 shl (p))) != 0
-                in 8..15 -> (staticLock1 and (1 shl (p - 8))) != 0
-                else -> false
-            }
-
+            val isPageOtpLocked = decodedLocks.isPageOtpLocked(p)
             val isAuthProtected = auth0 < totalPages && p >= auth0
             val readState: MemoryAccessState
             val writeState: MemoryAccessState
@@ -97,9 +92,8 @@ class MemoryAnalysisEngine {
                 readState = MemoryAccessState.READABLE
                 writeState = when {
                     p <= 1 -> MemoryAccessState.PERMANENTLY_LOCKED
-                    isStaticallyLocked -> MemoryAccessState.PERMANENTLY_LOCKED
+                    isPageOtpLocked -> MemoryAccessState.PERMANENTLY_LOCKED
                     (p == cfg0Page || p == cfg1Page) && cfgLocked -> MemoryAccessState.PERMANENTLY_LOCKED
-                    hasDynLocks && p in 16..userEnd -> MemoryAccessState.PERMANENTLY_LOCKED
                     isAuthProtected -> MemoryAccessState.PASSWORD_PROTECTED
                     snapshot.ndefIsWritable == false && p in userStart..userEnd -> MemoryAccessState.READ_ONLY
                     else -> MemoryAccessState.WRITABLE

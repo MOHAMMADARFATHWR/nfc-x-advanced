@@ -80,9 +80,15 @@ class ReportExporter(
         sb.appendLine(csvRow("Summary", "Response Time (ms)", safe.responseTimeMs.toString()))
         sb.appendLine(csvRow("Security", "Overall Status", safe.securityAnalysis.overallStatus))
         sb.appendLine(csvRow("Security", "Protection Level", safe.securityAnalysis.protectionLevel))
-        sb.appendLine(csvRow("Security", "Permanent Lock", safe.securityAnalysis.permanentLockDetected.toString()))
+        sb.appendLine(csvRow("Security", "NDEF Write State", safe.securityAnalysis.ndefWriteState.label))
+        sb.appendLine(csvRow("Security", "OTP Memory Lock State", safe.securityAnalysis.otpMemoryLockState.label))
+        sb.appendLine(csvRow("Security", "Config Lock State", safe.securityAnalysis.configLockState.label))
+        sb.appendLine(csvRow("Security", "Permanent Lock Verified", safe.securityAnalysis.permanentLockDetected.toString()))
         sb.appendLine(csvRow("Recovery", "Category", safe.recoveryPlan.category.label))
         sb.appendLine(csvRow("Recovery", "Headline", safe.recoveryPlan.headline))
+        if (safe.recoveryPlan.recommendedReplacementChip.isNotBlank()) {
+            sb.appendLine(csvRow("Recovery", "Recommended Replacement", safe.recoveryPlan.recommendedReplacementChip))
+        }
         sb.appendLine()
         sb.appendLine("PageIndex,ByteOffset,Section,ReadState,WriteState,HexBytes,Ascii,Annotation")
         safe.memoryLayout.pages.forEach { page ->
@@ -153,7 +159,7 @@ class ReportExporter(
         }
 
         var y = 42f
-        canvas.drawText("NFC-X ADVANCED — DIAGNOSTIC REPORT", 32f, y, titlePaint)
+        canvas.drawText("NFC-X ADVANCED — DIAGNOSTIC & RECOVERY REPORT", 32f, y, titlePaint)
         y += 22f
         canvas.drawText("Generated: ${formatUtc(report.timestampMillis)}  |  Mode: ${if (report.isSimulated) "DEV SIMULATION" else "HARDWARE"}", 32f, y, bodyPaint)
         y += 24f
@@ -172,19 +178,25 @@ class ReportExporter(
             y += 14f
         }
 
-        y += 12f
-        canvas.drawText("2. SECURITY & RECOVERY POSTURE", 32f, y, headerPaint)
+        y += 10f
+        canvas.drawText("2. SECURITY & RECOVERY ASSESSMENT", 32f, y, headerPaint)
         y += 16f
-        val secLines = listOf(
-            "Status: ${report.securityAnalysis.overallStatus}",
-            "Protection: ${report.securityAnalysis.protectionLevel}",
-            "Permanent Lock: ${report.securityAnalysis.permanentLockDetected}",
-            "Recovery Category: ${report.recoveryPlan.category.label}",
-            "Memory: ${report.memoryLayout.accessibleBytes} B accessible / ${report.memoryLayout.totalCapacityBytes ?: "?"} B total"
-        )
+        val secLines = buildList {
+            add("Status: ${report.securityAnalysis.overallStatus}")
+            add("NDEF: ${report.securityAnalysis.ndefWriteState.label} | OTP: ${report.securityAnalysis.otpMemoryLockState.label}")
+            add("Config Lock: ${report.securityAnalysis.configLockState.label} | Permanent Lock Proven: ${report.securityAnalysis.permanentLockDetected}")
+            add("Recovery: ${report.recoveryPlan.category.label}")
+            if (report.recoveryPlan.recommendedReplacementChip.isNotBlank()) {
+                add("Migration Target: ${report.recoveryPlan.recommendedReplacementChip}")
+            }
+            add("Memory: ${report.memoryLayout.accessibleBytes} B accessible / ${report.memoryLayout.totalCapacityBytes ?: "?"} B total")
+            report.recoveryPlan.capabilityMatrix.take(4).forEach { cap ->
+                add("  [${cap.verdict.label}] ${cap.capability}")
+            }
+        }
         secLines.forEach {
             canvas.drawText(it.take(86), 32f, y, bodyPaint)
-            y += 14f
+            y += 13f
         }
 
         y += 12f
