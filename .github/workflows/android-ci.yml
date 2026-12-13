@@ -1,0 +1,47 @@
+name: Android CI — Unit Tests & Debug APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Pure-JVM Unit Tests & Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run pure-JVM domain, security, protocol, and transport unit tests
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests "com.example.nfcx.ProtocolEdgeCasesAndExportTest" \
+            --tests "com.example.nfcx.LockBitAndRecoveryIntelligenceTest" \
+            --tests "com.example.nfcx.HardenedProtocolAndTransportTest" \
+            --tests "com.example.nfcx.IntelligentNfcDetectionEngineTest" \
+            --tests "com.example.nfcx.NfcEngineUnitTest" \
+            --tests "com.example.nfcx.SecurityAndReportExporterTest" \
+            --tests "com.example.nfcx.OfflineTelemetryAndCrashTest"
+
+      - name: Assemble Debug APK
+        run: ./gradlew :app:assembleDebug
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nfc-x-advanced-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14

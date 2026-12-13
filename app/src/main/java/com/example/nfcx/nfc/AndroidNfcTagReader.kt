@@ -164,14 +164,15 @@ class AndroidNfcTagReader {
 
             runCatching {
                 isoDep.connect()
-                // Safe read-only DESFire wrapped GET_VERSION: 90 60 00 00 00
+                // Safe read-only DESFire multi-frame GET_VERSION: 90 60 -> 90 AF -> 90 AF
                 runCatching {
-                    val verResp = isoDep.transceive(byteArrayOf(0x90.toByte(), 0x60.toByte(), 0x00, 0x00, 0x00))
-                    if (verResp != null && verResp.size >= 9) {
-                        val sw1 = verResp[verResp.size - 2].toInt() and 0xFF
-                        val sw2 = verResp[verResp.size - 1].toInt() and 0xFF
-                        if (sw1 == 0x91 && (sw2 == 0xAF || sw2 == 0x00)) {
-                            desfireVersionHex = HexUtils.bytesToHex(verResp.copyOfRange(0, verResp.size - 2))
+                    val verResult = DesfireVersionAssembler.readFullVersion { cmd ->
+                        isoDep.transceive(cmd)
+                    }
+                    if (!verResult.payloadHex.isNullOrBlank()) {
+                        desfireVersionHex = verResult.payloadHex
+                        if (!verResult.complete) {
+                            notes += verResult.diagnosticNote
                         }
                     }
                 }

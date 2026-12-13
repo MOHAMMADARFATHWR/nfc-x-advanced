@@ -95,7 +95,7 @@ fun NfcXAppShell(
     val currentDestination = remember(backStackEntry) {
         val routeName = backStackEntry?.destination?.route.orEmpty()
         NfcXDestination.entries.firstOrNull { routeName.contains(it.route::class.simpleName.orEmpty()) }
-            ?: NfcXDestination.DASHBOARD
+            ?: NfcXDestination.SCANNER
     }
 
     LaunchedEffect(uiState.statusBannerMessage) {
@@ -234,7 +234,7 @@ fun NfcXAppShell(
                     ) {
                         NavHost(
                             navController = navController,
-                            startDestination = NfcXRoute.Dashboard,
+                            startDestination = NfcXRoute.Scanner,
                             modifier = Modifier.fillMaxSize()
                         ) {
                             composable<NfcXRoute.Dashboard> {

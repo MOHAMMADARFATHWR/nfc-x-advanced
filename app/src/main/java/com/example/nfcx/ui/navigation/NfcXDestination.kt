@@ -89,11 +89,11 @@ enum class NfcXDestination(
 
     companion object {
         val bottomBarDestinations: List<NfcXDestination> = listOf(
-            DASHBOARD,
             SCANNER,
+            TAG_EXPLORER,
             MEMORY_STUDIO,
             SECURITY_ANALYZER,
-            TAG_EXPLORER
+            DASHBOARD
         )
     }
 }

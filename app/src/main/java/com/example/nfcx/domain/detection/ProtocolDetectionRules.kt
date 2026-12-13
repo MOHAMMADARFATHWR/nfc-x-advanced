@@ -309,13 +309,29 @@ class MifareFamilyRule : DetectionRule {
                     0x1E -> 32768
                     else -> null
                 }
-                details["DESFire GET_VERSION"] = "Vendor=0x04, MajorVer=0x${majorVer.toHexByte()}, StorageCode=0x${storageByte.toHexByte()}"
+                details["DESFire GET_VERSION"] = buildString {
+                    append("Vendor=0x04, HW Major=0x${majorVer.toHexByte()}, StorageCode=0x${storageByte.toHexByte()}")
+                    if (desfireBytes.size >= 14) {
+                        val swMajor = desfireBytes[10].toInt() and 0xFF
+                        val swMinor = desfireBytes[11].toInt() and 0xFF
+                        append(", SW=${swMajor.toHexByte()}.${swMinor.toHexByte()}")
+                    }
+                    if (desfireBytes.size >= 28) {
+                        val prodWeek = desfireBytes[26].toInt() and 0xFF
+                        val prodYear = desfireBytes[27].toInt() and 0xFF
+                        append(", Prod=W${prodWeek.toHexByte()}/20${prodYear.toHexByte()}")
+                    }
+                }
                 signals += DetectionSignal(
                     ruleId = "DESFIRE_GET_VERSION",
                     category = "HardwareProof",
                     weightDelta = 52,
                     isHardwareProof = true,
-                    explanation = "DESFire wrapped GET_VERSION (90 60 00 00 00) confirmed ${family.displayName} (HW Major 0x${majorVer.toHexByte()})."
+                    explanation = if (desfireBytes.size >= 28) {
+                        "DESFire 3-frame GET_VERSION (90 60 -> 90 AF -> 90 AF, 28 B) confirmed ${family.displayName} (HW Major 0x${majorVer.toHexByte()})."
+                    } else {
+                        "DESFire wrapped GET_VERSION (90 60 00 00 00) confirmed ${family.displayName} (HW Major 0x${majorVer.toHexByte()})."
+                    }
                 )
             } else {
                 signals += DetectionSignal(

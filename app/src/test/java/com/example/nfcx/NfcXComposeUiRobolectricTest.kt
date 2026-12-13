@@ -19,14 +19,14 @@ class NfcXComposeUiRobolectricTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun `dashboard loads and user can navigate to scanner, simulate a tag, and inspect memory and security`() {
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
-
-        // Open Scanner via bottom nav
-        composeRule.onNodeWithTag("bottom_nav_scanner").performClick()
+    fun `scanner loads first and user can navigate to explorer, memory, security, and dashboard`() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("scanner_screen").assertIsDisplayed()
+
+        // Open Tag Explorer via bottom nav
+        composeRule.onNodeWithTag("bottom_nav_tag_explorer").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tag_explorer_screen").assertIsDisplayed()
 
         // Open Memory Studio via bottom nav
         composeRule.onNodeWithTag("bottom_nav_memory_studio").performClick()
@@ -38,9 +38,9 @@ class NfcXComposeUiRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("security_open_scanner_btn").assertIsDisplayed()
 
-        // Open Tag Explorer via bottom nav
-        composeRule.onNodeWithTag("bottom_nav_tag_explorer").performClick()
+        // Open Dashboard via bottom nav
+        composeRule.onNodeWithTag("bottom_nav_dashboard").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tag_explorer_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
     }
 }
