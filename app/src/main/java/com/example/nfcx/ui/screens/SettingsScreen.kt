@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.nfcx.ui.components.CyberPanel
 import com.example.nfcx.ui.components.KeyValueTelemetryRow
 import com.example.nfcx.ui.components.StatusPill
@@ -38,9 +41,13 @@ fun SettingsScreen(
     onToggleAutoSave: (Boolean) -> Unit,
     onSelectRetentionDays: (Int) -> Unit,
     onToggleDevSim: (Boolean) -> Unit,
-    onRunRetentionCleanup: () -> Unit
+    onRunRetentionCleanup: () -> Unit,
+    onToggleLocalTelemetry: (Boolean) -> Unit = {},
+    onExportLocalTelemetry: () -> Unit = {},
+    onClearLocalTelemetry: () -> Unit = {}
 ) {
     val settings = uiState.settings
+    val telemetry = uiState.telemetrySummary
 
     LazyColumn(
         modifier = Modifier
@@ -53,7 +60,7 @@ fun SettingsScreen(
         item {
             CyberPanel(
                 title = "Safety & Scanning Policy",
-                subtitle = "Controls hardware write gating and developer tools",
+                subtitle = "Authorized-only mode • Hardware write gating",
                 icon = Icons.Default.Shield
             ) {
                 SettingSwitchRow(
@@ -82,7 +89,68 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Encryption & Export Privacy
+        // 2. Local-First Diagnostics Telemetry & Offline Crash Log (Opt-In, Zero Network)
+        item {
+            CyberPanel(
+                title = "Local-First Diagnostics & Crash Log",
+                subtitle = "Opt-in on-device Room metrics • Never transmitted over network",
+                icon = Icons.Default.Analytics,
+                accentColor = MaterialTheme.colorScheme.primary,
+                trailing = {
+                    StatusPill(
+                        label = if (settings.localTelemetryEnabled) "OPTED IN" else "OFF",
+                        color = if (settings.localTelemetryEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
+                    )
+                }
+            ) {
+                SettingSwitchRow(
+                    title = "Record Local Operational Metrics (Opt-In)",
+                    subtitle = "Logs non-identifying tag family counts, confidence tiers, write outcomes, and reader probes locally in Room. Zero UIDs or payloads.",
+                    checked = settings.localTelemetryEnabled,
+                    testTag = "setting_local_telemetry_switch",
+                    onCheckedChange = onToggleLocalTelemetry
+                )
+                Spacer(Modifier.height(10.dp))
+                val topFamily = telemetry.tagFamilyDistribution.entries.firstOrNull()?.let { "${it.key} (${it.value})" } ?: "None yet"
+                val topConfidence = telemetry.confidenceDistribution.entries.firstOrNull()?.let { "${it.key} (${it.value})" } ?: "None yet"
+                KeyValueTelemetryRow("Recorded Scans (Live / Sim)", "${telemetry.liveHardwareScans} / ${telemetry.simulatedScans}", monoValue = true)
+                KeyValueTelemetryRow("Avg RF Scan Latency", "${telemetry.averageScanLatencyMs} ms", monoValue = true)
+                KeyValueTelemetryRow("Top Tag Family", topFamily)
+                KeyValueTelemetryRow("Top Confidence Tier", topConfidence)
+                KeyValueTelemetryRow(
+                    "Writes (OK / Partial / Fail)",
+                    "${telemetry.writeCompleteSuccess} / ${telemetry.writePartialConfig} / ${telemetry.writeFailed}",
+                    monoValue = true
+                )
+                KeyValueTelemetryRow(
+                    "Ext. Reader Probes (OK / Total)",
+                    "${telemetry.readerProbeSucceeded} / ${telemetry.readerProbeTotal}",
+                    monoValue = true
+                )
+                KeyValueTelemetryRow(
+                    "Local Crash Logs / Crash-Free",
+                    "${telemetry.localCrashCount} log(s) • ${telemetry.crashFreeSessionPercent}%",
+                    monoValue = true
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onExportLocalTelemetry,
+                        modifier = Modifier.weight(1f).testTag("setting_export_telemetry_btn")
+                    ) {
+                        Text("Export JSON")
+                    }
+                    OutlinedButton(
+                        onClick = onClearLocalTelemetry,
+                        modifier = Modifier.weight(1f).testTag("setting_clear_telemetry_btn")
+                    ) {
+                        Text("Clear Logs")
+                    }
+                }
+            }
+        }
+
+        // 3. Encryption & Export Privacy
         item {
             CyberPanel(
                 title = "Android Keystore & Export Privacy",
@@ -114,7 +182,7 @@ fun SettingsScreen(
             }
         }
 
-        // 3. WorkManager History Retention
+        // 4. WorkManager History Retention
         item {
             CyberPanel(
                 title = "Offline Retention Schedule (WorkManager)",
@@ -142,17 +210,18 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Offline-Only Privacy Architecture
+        // 5. Offline-Only Privacy Architecture & Build Info
         item {
             CyberPanel(
                 title = "Zero-Network Privacy Guarantee",
-                subtitle = "Local-first NFC diagnostics architecture",
+                subtitle = "Build v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • Offline Diagnostic Tool",
                 icon = Icons.Default.CloudOff,
                 accentColor = MaterialTheme.colorScheme.tertiary
             ) {
-                KeyValueTelemetryRow("Network Transmission", "Disabled (100% Local Offline)")
+                KeyValueTelemetryRow("Network Transmission", "Disabled (Zero INTERNET Permission)")
                 KeyValueTelemetryRow("Android Backup (Cloud)", "Disabled (allowBackup=false)")
                 KeyValueTelemetryRow("Credential Storage", "Prohibited (Never Logged or Saved)")
+                KeyValueTelemetryRow("Crash Reporting", "Local Sanitized Log + Manual Share Only")
                 KeyValueTelemetryRow("CSV Formula Injection Shield", "Enabled")
                 KeyValueTelemetryRow("JSON Import Ceiling", "512 KB Strict Schema Validation")
             }

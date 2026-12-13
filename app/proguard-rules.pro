@@ -1,21 +1,52 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# NFC-X Advanced R8 / ProGuard Configuration
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve clean stack traces for local offline crash diagnostics
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Kotlinx Serialization (Navigation routes, encrypted Room JSON payloads, sanitized exports)
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+-keep,includedescriptorclasses class com.example.nfcx.domain.model.**$$serializer { *; }
+-keepclassmembers class com.example.nfcx.domain.model.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.nfcx.domain.model.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+-keep,includedescriptorclasses class com.example.nfcx.ui.navigation.**$$serializer { *; }
+-keepclassmembers class com.example.nfcx.ui.navigation.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.nfcx.ui.navigation.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+-keep,includedescriptorclasses class com.example.nfcx.data.telemetry.**$$serializer { *; }
+-keepclassmembers class com.example.nfcx.data.telemetry.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.nfcx.data.telemetry.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# Room Database & Entities
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class *
+-dontwarn androidx.room.paging.**
+
+# WorkManager background history retention worker
+-keep class com.example.nfcx.data.worker.** { *; }
+
+# Keep Android NFC & USB Host APIs referenced across OEM implementations
+-keep class android.nfc.** { *; }
+-keep class android.hardware.usb.** { *; }

@@ -9,6 +9,8 @@ import com.example.nfcx.data.local.ScanHistoryEntity
 import com.example.nfcx.data.preferences.AppSettings
 import com.example.nfcx.data.preferences.SettingsRepository
 import com.example.nfcx.data.repository.ScanHistoryRepository
+import com.example.nfcx.data.telemetry.LocalTelemetryRepository
+import com.example.nfcx.data.telemetry.OfflineTelemetrySummary
 import com.example.nfcx.domain.engine.DiagnosticsEngine
 import com.example.nfcx.domain.engine.MemoryAnalysisEngine
 import com.example.nfcx.domain.model.ApduExchangeResult
@@ -91,6 +93,7 @@ data class NfcXUiState(
     val lastOperationResult: TagOperationResult? = null,
     val selectedWriteMode: TagWriteMode = TagWriteMode.TEXT,
     val settings: AppSettings = AppSettings(),
+    val telemetrySummary: OfflineTelemetrySummary = OfflineTelemetrySummary(),
     val keystoreHardwareBacked: Boolean = false,
     val statusBannerMessage: String? = null,
     val lastExportedFile: Pair<File, ReportExporter.ExportFormat>? = null
@@ -106,7 +109,8 @@ class NfcXViewModel(
     private val apduEngine: ApduEngine,
     private val hardwareManager: ExternalHardwareManager,
     private val reportExporter: ReportExporter,
-    private val cryptoManager: KeystoreCryptoManager
+    private val cryptoManager: KeystoreCryptoManager,
+    private val telemetryRepository: LocalTelemetryRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -121,15 +125,31 @@ class NfcXViewModel(
     @Volatile
     private var lastLiveTag: Tag? = null
 
+    @Volatile
+    private var sessionRecorded = false
+
     init {
         viewModelScope.launch {
             settingsRepository.settingsFlow.collect { settings ->
                 _uiState.update { it.copy(settings = settings) }
+                if (!sessionRecorded && settings.localTelemetryEnabled) {
+                    sessionRecorded = true
+                    withContext(Dispatchers.IO) {
+                        telemetryRepository?.recordSessionStart(enabled = true)
+                    }
+                }
             }
         }
         viewModelScope.launch {
             historyRepository.observeHistoryEntities().collect { items ->
                 _uiState.update { it.copy(historyItems = items, totalScansCount = items.size) }
+            }
+        }
+        telemetryRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.observeSummary().collect { summary ->
+                    _uiState.update { it.copy(telemetrySummary = summary) }
+                }
             }
         }
         refreshExternalHardware()
@@ -190,10 +210,12 @@ class NfcXViewModel(
     }
 
     private suspend fun applyNewReport(report: TagScanReport, saveToHistory: Boolean, encrypt: Boolean) {
-        if (saveToHistory) {
-            withContext(Dispatchers.IO) {
+        val telemetryOn = _uiState.value.settings.localTelemetryEnabled
+        withContext(Dispatchers.IO) {
+            if (saveToHistory) {
                 historyRepository.saveReport(report, encrypt = encrypt)
             }
+            telemetryRepository?.recordScan(report, enabled = telemetryOn)
         }
         val currentBaseline = _uiState.value.comparisonReport
         val diffs = if (currentBaseline != null) {
@@ -334,6 +356,7 @@ class NfcXViewModel(
             }
             // Re-read tag after operation to refresh telemetry
             val refreshed = withContext(Dispatchers.IO) {
+                telemetryRepository?.recordWriteOutcome(result, enabled = _uiState.value.settings.localTelemetryEnabled)
                 runCatching { diagnosticsEngine.analyzeSnapshot(nfcTagReader.inspectTag(tag)) }.getOrNull()
             }
             _uiState.update { state ->
@@ -397,6 +420,14 @@ class NfcXViewModel(
             _uiState.update { it.copy(isBusy = true, statusBannerMessage = "Initializing external reader protocol...") }
             val probe = withContext(Dispatchers.IO) { hardwareManager.probeAttachedReader(readerId) }
             val readers = withContext(Dispatchers.IO) { hardwareManager.inspectHardwareCatalog() }
+            val matchedFamily = readers.firstOrNull { it.id == readerId }?.modelFamily ?: "EXTERNAL_READER"
+            withContext(Dispatchers.IO) {
+                telemetryRepository?.recordReaderProbe(
+                    readerFamily = matchedFamily,
+                    status = probe.status,
+                    enabled = _uiState.value.settings.localTelemetryEnabled
+                )
+            }
             _uiState.update {
                 it.copy(
                     isBusy = false,
@@ -484,6 +515,39 @@ class NfcXViewModel(
         viewModelScope.launch { settingsRepository.setDeveloperSimulationEnabled(enabled) }
     }
 
+    fun toggleLocalTelemetry(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setLocalTelemetryEnabled(enabled) }
+    }
+
+    fun exportLocalTelemetry(context: Context) {
+        val repo = telemetryRepository ?: return
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { repo.exportTelemetryJson(context) }
+            res.onSuccess { file ->
+                _uiState.update {
+                    it.copy(
+                        lastExportedFile = file to ReportExporter.ExportFormat.JSON,
+                        statusBannerMessage = "Exported offline telemetry & crash bundle: ${file.name}"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(statusBannerMessage = "Telemetry export failed: ${err.message}")
+                }
+            }
+        }
+    }
+
+    fun clearLocalTelemetryAndCrashes() {
+        val repo = telemetryRepository ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repo.clearAllTelemetryAndCrashes() }
+            _uiState.update {
+                it.copy(statusBannerMessage = "Cleared all local telemetry events and crash logs.")
+            }
+        }
+    }
+
     class Factory(private val container: NfcXAppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -497,7 +561,8 @@ class NfcXViewModel(
                 apduEngine = container.apduEngine,
                 hardwareManager = container.externalHardwareManager,
                 reportExporter = container.reportExporter,
-                cryptoManager = container.cryptoManager
+                cryptoManager = container.cryptoManager,
+                telemetryRepository = container.telemetryRepository
             ) as T
         }
     }

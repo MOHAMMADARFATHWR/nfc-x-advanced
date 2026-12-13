@@ -20,7 +20,8 @@ data class AppSettings(
     val maskUidInExports: Boolean = false,
     val autoSaveScans: Boolean = true,
     val historyRetentionDays: Int = 30,
-    val developerSimulationEnabled: Boolean = true
+    val developerSimulationEnabled: Boolean = true,
+    val localTelemetryEnabled: Boolean = false
 )
 
 class SettingsRepository(private val context: Context) {
@@ -32,6 +33,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_SAVE = booleanPreferencesKey("auto_save_scans")
         val RETENTION_DAYS = intPreferencesKey("history_retention_days")
         val DEV_SIMULATION = booleanPreferencesKey("dev_simulation_enabled")
+        val LOCAL_TELEMETRY = booleanPreferencesKey("local_telemetry_enabled")
     }
 
     val settingsFlow: Flow<AppSettings> = context.nfcXSettingsDataStore.data.map { prefs ->
@@ -41,7 +43,8 @@ class SettingsRepository(private val context: Context) {
             maskUidInExports = prefs[Keys.MASK_UID] ?: false,
             autoSaveScans = prefs[Keys.AUTO_SAVE] ?: true,
             historyRetentionDays = prefs[Keys.RETENTION_DAYS] ?: 30,
-            developerSimulationEnabled = prefs[Keys.DEV_SIMULATION] ?: true
+            developerSimulationEnabled = prefs[Keys.DEV_SIMULATION] ?: true,
+            localTelemetryEnabled = prefs[Keys.LOCAL_TELEMETRY] ?: false
         )
     }
 
@@ -67,5 +70,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDeveloperSimulationEnabled(enabled: Boolean) {
         context.nfcXSettingsDataStore.edit { it[Keys.DEV_SIMULATION] = enabled }
+    }
+
+    suspend fun setLocalTelemetryEnabled(enabled: Boolean) {
+        context.nfcXSettingsDataStore.edit { it[Keys.LOCAL_TELEMETRY] = enabled }
     }
 }

@@ -105,13 +105,19 @@ fun HardwareLabScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.Bottom
                     ) {
+                        StatusPill(
+                            label = "EXPERIMENTAL — MULTI-DEVICE VALIDATION PENDING",
+                            color = AmberWarning,
+                            showDot = false
+                        )
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "External NFC Hardware Abstraction Lab",
+                            text = "External NFC Hardware Lab",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "USB Host OTG • CCID Rev 1.1 • PN532 HSU • Proxmark3 • Bluetooth NFC",
+                            text = "USB OTG CCID & PN532 HSU (Experimental) • Proxmark3 NG & BLE GATT (Planned Roadmap)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -124,9 +130,15 @@ fun HardwareLabScreen(
         item {
             CyberPanel(
                 title = "Android Host Interfaces",
-                subtitle = "Lifecycle: Detected -> Permission Granted -> Protocol Initialized -> Operational",
+                subtitle = "Experimental transports • Lifecycle: Detected -> Permitted -> Protocol Init -> Operational",
                 icon = Icons.Default.Usb
             ) {
+                Text(
+                    text = "External USB OTG readers vary significantly across Android OEMs and often require a powered USB hub. USB CCID and PN532 HSU transports are experimental until multi-device hardware testing is completed; Proxmark3 CDC-NG framing is roadmap-only.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
                 KeyValueTelemetryRow("USB Host (OTG) Support", if (uiState.usbHostSupported) "Supported" else "Not Present")
                 KeyValueTelemetryRow("Bluetooth Reader Permission", if (uiState.bluetoothPermissionGranted) "Granted" else "Not Requested")
                 KeyValueTelemetryRow("Attached External Readers", uiState.externalReaders.count { it.isCurrentlyAttached }.toString(), monoValue = true)

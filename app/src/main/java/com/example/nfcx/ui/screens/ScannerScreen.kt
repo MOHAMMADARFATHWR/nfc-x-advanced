@@ -239,6 +239,37 @@ fun ScannerScreen(
                         "${report.memoryLayout.accessibleBytes} B / ${report.memoryLayout.totalCapacityBytes ?: "?"} B",
                         monoValue = true
                     )
+                    KeyValueTelemetryRow(
+                        "Lock / Security",
+                        "${report.securityAnalysis.otpMemoryLockState.label} • ${report.securityAnalysis.ndefWriteState.label}"
+                    )
+
+                    if (report.chipIdentification.evidenceReasons.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "CONFIDENCE EVIDENCE (${report.chipIdentification.confidence.label} • ${report.chipIdentification.confidenceScore}%)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                report.chipIdentification.evidenceReasons.take(3).forEach { evidence ->
+                                    Text(
+                                        text = "• $evidence",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,13 +277,28 @@ fun ScannerScreen(
                             onClick = { onNavigate(NfcXDestination.MEMORY_STUDIO) },
                             modifier = Modifier.weight(1f).testTag("scanner_open_memory_btn")
                         ) {
-                            Text("Memory Studio")
+                            Text("Memory")
+                        }
+                        Button(
+                            onClick = { onNavigate(NfcXDestination.SECURITY_ANALYZER) },
+                            modifier = Modifier.weight(1f).testTag("scanner_open_security_btn")
+                        ) {
+                            Text("Security")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onNavigate(NfcXDestination.RECOVERY_ASSISTANT) },
+                            modifier = Modifier.weight(1f).testTag("scanner_open_recovery_btn")
+                        ) {
+                            Text("Recovery")
                         }
                         OutlinedButton(
                             onClick = { onNavigate(NfcXDestination.TAG_EXPLORER) },
                             modifier = Modifier.weight(1f).testTag("scanner_open_explorer_btn")
                         ) {
-                            Text("Explorer & Write")
+                            Text("Write / Explorer")
                         }
                     }
                 }

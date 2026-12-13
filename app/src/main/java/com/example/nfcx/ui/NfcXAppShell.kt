@@ -158,7 +158,7 @@ fun NfcXAppShell(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "NFC-X ADVANCED",
+                                    text = "NFC-X ADVANCED • AUTHORIZED DIAGNOSTICS ONLY",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -321,7 +321,10 @@ fun NfcXAppShell(
                                     onToggleAutoSave = viewModel::toggleAutoSaveScans,
                                     onSelectRetentionDays = viewModel::setRetentionDays,
                                     onToggleDevSim = viewModel::toggleDeveloperSimulation,
-                                    onRunRetentionCleanup = viewModel::purgeExpiredHistoryNow
+                                    onRunRetentionCleanup = viewModel::purgeExpiredHistoryNow,
+                                    onToggleLocalTelemetry = viewModel::toggleLocalTelemetry,
+                                    onExportLocalTelemetry = { viewModel.exportLocalTelemetry(context) },
+                                    onClearLocalTelemetry = viewModel::clearLocalTelemetryAndCrashes
                                 )
                             }
                         }
@@ -352,7 +355,7 @@ fun NfcXAppShell(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "NFC & RFID Diagnostics Platform",
+                                text = "Authorized Offline NFC Diagnostics",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
